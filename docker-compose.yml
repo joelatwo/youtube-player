@@ -1,0 +1,12 @@
+services:
+  yt-queue:
+    build: ./server
+    container_name: yt-queue
+    ports:
+      - "4600:4600"
+    volumes:
+      - ./data:/data
+      - ./takeout:/takeout:ro
+    environment:
+      - DATA_DIR=/data
+    restart: unless-stopped

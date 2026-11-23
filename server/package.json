@@ -1,0 +1,20 @@
+{
+  "name": "yt-queue-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "import": "node scripts/import-takeout.js",
+    "analyze": "node scripts/analyze.js",
+    "seed": "node scripts/seed-directions.js",
+    "review": "node scripts/review.js",
+    "fetch": "node scripts/fetch-feeds.js"
+  },
+  "dependencies": {
+    "fastify": "^5.0.0"
+  }
+}

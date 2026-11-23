@@ -1,0 +1,59 @@
+body {
+  margin: 0;
+  width: 360px;
+  background: var(--ytq-bg);
+}
+main {
+  padding: 14px 16px 16px;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+h1 {
+  font-size: 16px;
+  font-weight: 500;
+  margin: 0;
+  flex: 1;
+}
+h2 {
+  font-size: 13px;
+  font-weight: 500;
+  margin: 16px 0 8px;
+}
+.status {
+  font-size: 12px;
+  color: var(--ytq-muted);
+  margin-top: 4px;
+}
+.status.offline {
+  color: var(--ytq-danger);
+}
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.toggle input {
+  accent-color: var(--ytq-accent);
+  width: 16px;
+  height: 16px;
+}
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16px;
+}
+a {
+  color: var(--ytq-accent);
+  font-size: 12px;
+}
+.saved {
+  font-size: 12px;
+  color: var(--ytq-ok);
+}

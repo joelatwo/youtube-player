@@ -1,0 +1,33 @@
+{
+  "manifest_version": 2,
+  "name": "YouTube Queue",
+  "version": "0.1.0",
+  "description": "Your own backlog and queue on top of YouTube: save, skip, remove, rewatch, and auto-advance.",
+  "permissions": [
+    "storage",
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "http://100.116.194.93:4600/*"
+  ],
+  "optional_permissions": ["http://*/*", "https://*/*"],
+  "background": {
+    "scripts": ["background.js"],
+    "persistent": false
+  },
+  "browser_action": {
+    "default_title": "YouTube Queue",
+    "default_popup": "popup/popup.html"
+  },
+  "options_ui": {
+    "page": "options/options.html",
+    "open_in_tab": true
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["shared/ui.js", "content/youtube.js"],
+      "css": ["content/youtube.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

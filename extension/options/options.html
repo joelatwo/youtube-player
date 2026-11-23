@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>YouTube Queue options</title>
+  <style>
+    body { margin: 0; background: var(--ytq-bg); }
+    main { max-width: 520px; padding: 24px; }
+    h1 { font-size: 20px; font-weight: 500; margin: 0 0 16px; }
+    label { display: block; font-weight: 500; margin-bottom: 6px; }
+    p { color: var(--ytq-muted); font-size: 13px; line-height: 1.5; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .row .ytq-text { flex: 1; }
+    #result { margin-top: 12px; font-size: 13px; }
+    .ok { color: var(--ytq-ok); }
+    .bad { color: var(--ytq-danger); }
+    code { font-size: 12px; }
+  </style>
+</head>
+<body class="ytq-root ytq-auto-dark">
+  <main>
+    <h1>YouTube Queue</h1>
+    <label for="url">Queue server address</label>
+    <div class="row">
+      <input id="url" class="ytq-text" type="url" placeholder="http://100.116.194.93:4600">
+      <button id="save" class="ytq-primary" type="button">Save &amp; test</button>
+    </div>
+    <p>
+      The default server is <code>http://100.116.194.93:4600</code> over Tailscale.
+    </p>
+    <div id="result"></div>
+  </main>
+  <script src="../shared/ui.js"></script>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

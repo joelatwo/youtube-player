@@ -1,0 +1,44 @@
+/* The + button on YouTube's thumbnails. Lives in YouTube's own DOM, so names are prefixed. */
+.ytq-add {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 2000;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.78);
+  color: #fff;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, transform 0.15s, background 0.15s;
+}
+*:hover > .ytq-add,
+.ytq-add:focus-visible,
+.ytq-add.ytq-saved {
+  opacity: 1;
+}
+.ytq-add:hover {
+  transform: scale(1.12);
+  background: #000;
+}
+.ytq-add.ytq-saved {
+  background: #1a7f37;
+}
+.ytq-add.ytq-error {
+  background: #c00;
+  opacity: 1;
+}
+.ytq-add svg {
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+}
+.ytq-positioned {
+  position: relative;
+}
