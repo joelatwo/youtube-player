@@ -1,7 +1,8 @@
 import { getSetting, nowIso } from './db.js';
 import { isShort } from './shorts.js';
 
-const DEFAULT_MIX = { backlog: 2, new: 1 };
+const DEFAULT_MIX = { backlog: 1, new: 3 };
+const YOUTUBE_ORDER_WEIGHT = 0.7;
 
 export function rowToDirection(row) {
   return {
@@ -96,9 +97,24 @@ export function buildQueue(db, count = 5, excludeIds = []) {
     a.skip_count - b.skip_count ||
     a.added_at.localeCompare(b.added_at));
 
-  // New: best match, then what YouTube keeps recommending, then most recently seen.
-  const fresh = rank(freshRows, score, (a, b) =>
+  // Blend YouTube's surfaced order with direction fit, favoring YouTube's ranking.
+  const freshCandidates = freshRows.map((v) => ({ ...v, score: score(v) })).filter((v) => v.score > 0);
+  const byDirection = [...freshCandidates].sort((a, b) =>
+    b.score - a.score || b.seen_count - a.seen_count || b.updated_at.localeCompare(a.updated_at));
+  const byYouTube = [...freshCandidates].sort((a, b) =>
+    (a.recommendation_rank == null) - (b.recommendation_rank == null) ||
+    (a.recommendation_rank ?? Infinity) - (b.recommendation_rank ?? Infinity) ||
     b.seen_count - a.seen_count || b.updated_at.localeCompare(a.updated_at));
+  const directionRanks = new Map(byDirection.map((v, i) => [v.id, i]));
+  const youtubeRanks = new Map(byYouTube.map((v, i) => [v.id, i]));
+  const denominator = Math.max(1, freshCandidates.length - 1);
+  const fresh = [...freshCandidates].sort((a, b) => {
+    const blendedRank = (v) =>
+      YOUTUBE_ORDER_WEIGHT * youtubeRanks.get(v.id) / denominator +
+      (1 - YOUTUBE_ORDER_WEIGHT) * directionRanks.get(v.id) / denominator;
+    return blendedRank(a) - blendedRank(b) ||
+      b.seen_count - a.seen_count || b.updated_at.localeCompare(a.updated_at);
+  });
 
   // Videos you dragged into place come first, in your order, while they are still available.
   // Skipping, removing or finishing one drops it from here, because it leaves the lists above.

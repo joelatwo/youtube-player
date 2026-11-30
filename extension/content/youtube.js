@@ -200,7 +200,9 @@
       ? scope.querySelector('yt-page-header-view-model h1, #page-header h1, ytd-c4-tabbed-header-renderer #channel-name #text, #channel-header #channel-name #text')?.textContent.trim() || null
       : null;
     // Only report cards that have finished rendering (title and length), and never live streams.
-    const videos = thumbnailLinks(scope).map(cardVideo).map((v) => ({ ...v, channelTitle: v.channelTitle ?? pageChannel }))
+    const videos = thumbnailLinks(scope).map(cardVideo).map((v, recommendationRank) => ({
+      ...v, channelTitle: v.channelTitle ?? pageChannel, recommendationRank,
+    }))
       .filter((v) => v.id && v.title && v.durationSec && !v.live && !reported.has(v.id))
       .slice(0, 50);
     if (!videos.length) return;
@@ -304,7 +306,10 @@
     try {
       let row;
       if (action === 'save') row = await api('POST', '/api/videos', video);
-      else row = await api('POST', `/api/videos/${video.id}/action`, { action, ...video });
+      else if (action === 'done' && startedFor === video.id) {
+        row = await startedPromise;
+        if (!row) row = await api('POST', `/api/videos/${video.id}/action`, { action, ...video });
+      } else row = await api('POST', `/api/videos/${video.id}/action`, { action, ...video });
       if (['done', 'skip', 'remove'].includes(action)) {
         await advance(action, video, row);
       } else {
@@ -360,21 +365,42 @@
     }
   }
 
-  // When a video ends: mark it done, stop YouTube's autoplay, and play the next one from the queue.
+  // When a video ends: stop YouTube's autoplay and play the next one from the queue.
   // Three signals, whichever comes first: the video element's "ended" event; YouTube's player switching
   // to its end state (class "ended-mode", which also arrives after an end-of-video ad); and playback
   // reaching the last half second. Each video is handled once.
   let hookedVideo;
   let hookedPlayer;
   let endedFor = null;
+  let startedFor = null;
+  let startedPromise = null;
+  function onVideoStarted() {
+    if (location.pathname !== '/watch' || inPlaylist() || player()?.classList.contains('ad-showing')) return;
+    const video = pageVideo();
+    if (!video.id || startedFor === video.id) return;
+    startedFor = video.id;
+    startedPromise = api('POST', `/api/videos/${video.id}/started`, video)
+      .then((result) => {
+        if (!result.started || startedFor !== video.id) return null;
+        refreshPanel();
+        return result.video;
+      })
+      .catch((err) => {
+        toast(err.message, 'error');
+        return null;
+      });
+  }
+
   function hookVideoEnd() {
     const v = videoEl();
     if (v && v !== hookedVideo) {
       hookedVideo = v;
       v.addEventListener('ended', () => onVideoEnded('ended'));
+      v.addEventListener('playing', onVideoStarted);
       v.addEventListener('timeupdate', () => {
         if (!v.paused && Number.isFinite(v.duration) && v.duration > 0 && v.duration - v.currentTime < 0.5) onVideoEnded('time');
       });
+      if (!v.paused) onVideoStarted();
     }
     const p = player();
     if (p && p !== hookedPlayer) {
@@ -400,7 +426,8 @@
     if (inPlaylist() || !(await store.get('autoAdvance', true))) return;
     cancelYouTubeAutoplay();
     try {
-      const row = await api('POST', `/api/videos/${video.id}/action`, { action: 'done', ...video });
+      let row = startedFor === video.id ? await startedPromise : null;
+      if (!row) row = await api('POST', `/api/videos/${video.id}/action`, { action: 'done', ...video });
       const due = await countStep('done', video, row);
       if (due) openCheckin({ then: () => playNext({ fallbackToYouTube: true }) });
       else playNext({ fallbackToYouTube: true });

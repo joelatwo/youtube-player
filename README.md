@@ -29,7 +29,12 @@ server keeps the data in SQLite.
 | Toolbar button | Directions, mix slider and auto-advance, any time. |
 | Options page | The server address (later: your home box). |
 
-"New" videos come from two places, and only those that fit a ticked direction are queued:
+"New" videos come from two places, and only those that fit a ticked direction are queued. The
+default mix is three new videos for each saved video. Matching new videos are ranked using both
+their order in YouTube's recommendations (70% of the ranking) and their fit to your selected
+directions (30%). Starting a video outside a real playlist marks it watched and removes it from
+the queue; use
+**Watch again** or **＋ Save** to add it back.
 - **Pages you browse**: the extension reports the videos on the home page, the sidebar next to
   a video, your subscriptions feed, search results and channel pages. Shorts and live streams
   are left out.
@@ -117,6 +122,7 @@ Check it from your PC: `http://<box-name>:4600/api/health`.
 | GET | `/api/queue?count=5&exclude=id1,id2` | Mixed queue for the current session |
 | PUT | `/api/queue/order` | The order you dragged Up next into (`{ ids: [...] }`) |
 | POST | `/api/videos` | Save a video to the backlog (`{ id, title, channelId, channelTitle, durationSec }`) |
+| POST | `/api/videos/:id/started` | Mark a video watched as soon as playback begins |
 | POST | `/api/recommendations` | Report recommendations seen on YouTube (`{ videos: [...] }`) |
 | POST | `/api/videos/:id/action` | `{ action }`: `done`, `skip`, `remove`, `rewatch`, `save` or `keep` |
 | POST | `/api/decisions` | Several actions at once (check-in modal) |

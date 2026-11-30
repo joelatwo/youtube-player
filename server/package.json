@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node src/server.js",
+    "test": "node --test",
     "import": "node scripts/import-takeout.js",
     "analyze": "node scripts/analyze.js",
     "seed": "node scripts/seed-directions.js",

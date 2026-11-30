@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS videos (
   updated_at     TEXT NOT NULL,
   skip_count     INTEGER NOT NULL DEFAULT 0,
   seen_count     INTEGER NOT NULL DEFAULT 0, -- times YouTube recommended it to you
+  recommendation_rank INTEGER,
   cooldown_until TEXT,
   watched_at     TEXT,
   rewatch_at     TEXT
@@ -61,8 +62,8 @@ CREATE TABLE IF NOT EXISTS directions (
   name        TEXT NOT NULL UNIQUE,
   keywords    TEXT NOT NULL DEFAULT '[]',  -- JSON array, matched against title + channel
   channels    TEXT NOT NULL DEFAULT '[]',  -- JSON array of channel ids or titles
-  mix_backlog INTEGER NOT NULL DEFAULT 2,  -- remembered slider position for this direction
-  mix_new     INTEGER NOT NULL DEFAULT 1,
+  mix_backlog INTEGER NOT NULL DEFAULT 1,  -- remembered slider position for this direction
+  mix_new     INTEGER NOT NULL DEFAULT 3,
   selected    INTEGER NOT NULL DEFAULT 0,
   created_at  TEXT NOT NULL
 );
@@ -98,6 +99,10 @@ function migrate(db) {
     if (!has('subscriptions', col)) db.exec(`ALTER TABLE subscriptions ADD COLUMN ${col} TEXT`);
   }
   if (!has('watch_history', 'recorded_at')) db.exec('ALTER TABLE watch_history ADD COLUMN recorded_at TEXT');
+  if (!has('videos', 'recommendation_rank')) db.exec('ALTER TABLE videos ADD COLUMN recommendation_rank INTEGER');
+  db.prepare('UPDATE settings SET value = ? WHERE key = ? AND value = ?')
+    .run(JSON.stringify({ backlog: 1, new: 3 }), 'mix', JSON.stringify({ backlog: 2, new: 1 }));
+  db.prepare('UPDATE directions SET mix_backlog = 1, mix_new = 3 WHERE mix_backlog = 2 AND mix_new = 1').run();
   db.exec(`CREATE TRIGGER IF NOT EXISTS watch_history_recorded AFTER INSERT ON watch_history
     WHEN NEW.recorded_at IS NULL
     BEGIN

@@ -18,6 +18,27 @@ const VIDEO_ID = /^[\w-]{11}$/;
 const db = openDb();
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'info' } });
 
+// Firefox can apply CORS to the extension's requests (for example when its host permission
+// is not granted), so allow the extension's own origins explicitly. Web pages stay blocked.
+const EXTENSION_ORIGIN = /^(moz|chrome)-extension:\/\//;
+app.addHook('onRequest', (req, reply, done) => {
+  const origin = req.headers.origin;
+  if (origin && EXTENSION_ORIGIN.test(origin)) {
+    reply.header('access-control-allow-origin', origin);
+    reply.header('vary', 'Origin');
+    if (req.method === 'OPTIONS') {
+      reply
+        .header('access-control-allow-methods', 'GET, POST, PUT, PATCH, DELETE')
+        .header('access-control-allow-headers', 'content-type')
+        .header('access-control-max-age', '86400')
+        .code(204)
+        .send();
+      return;
+    }
+  }
+  done();
+});
+
 const meta = (v = {}) => ({
   id: v.id,
   title: cleanTitle(v.title ?? null, v.channelTitle ?? null),
@@ -41,9 +62,10 @@ const saveVideo = db.prepare(`
 
 // A recommendation YouTube showed you: new ones become candidates, known ones just get counted.
 const seenVideo = db.prepare(`
-  INSERT INTO videos (id, title, channel_id, channel_title, duration_sec, source, state, added_at, updated_at, seen_count)
-  VALUES (:id, :title, :channelId, :channelTitle, :durationSec, 'youtube', 'candidate', :now, :now, 1)
-  ON CONFLICT(id) DO UPDATE SET seen_count = seen_count + 1, ${COALESCE_META}`);
+  INSERT INTO videos (id, title, channel_id, channel_title, duration_sec, source, state, added_at, updated_at, seen_count, recommendation_rank)
+  VALUES (:id, :title, :channelId, :channelTitle, :durationSec, 'youtube', 'candidate', :now, :now, 1, :recommendationRank)
+  ON CONFLICT(id) DO UPDATE SET seen_count = seen_count + 1,
+    recommendation_rank = COALESCE(excluded.recommendation_rank, videos.recommendation_rank), ${COALESCE_META}`);
 
 const getVideo = db.prepare('SELECT * FROM videos WHERE id = ?');
 const logEvent = db.prepare('INSERT INTO events (video_id, action, at) VALUES (?, ?, ?)');
@@ -67,7 +89,7 @@ const ACTIONS = {
 };
 
 function applyAction(id, action, body, now) {
-  if (!getVideo.get(id)) seenVideo.run({ ...meta({ ...body, id }), now });
+  if (!getVideo.get(id)) seenVideo.run({ ...meta({ ...body, id }), recommendationRank: null, now });
   const video = getVideo.get(id);
   const changes = { ...ACTIONS[action](video, now), updated_at: now };
   const cols = Object.keys(changes);
@@ -75,7 +97,7 @@ function applyAction(id, action, body, now) {
     .run({ ...changes, id });
   logEvent.run(id, action, now);
   const updated = getVideo.get(id);
-  // Finishing a video adds it to your watch history, so the analysis keeps up without new imports.
+  // Marking a video done adds it to watch history, so analysis stays current without new imports.
   if (action === 'done' && !shortOf(updated)) {
     addHistory.run(id, updated.title, updated.channel_id, updated.channel_title, updated.duration_sec, now);
   }
@@ -131,7 +153,9 @@ app.post('/api/recommendations', async (req) => {
   const all = (req.body?.videos ?? []).filter((v) => VIDEO_ID.test(v.id ?? ''));
   const videos = all.filter((v) => !shortOf(v)); // Shorts are never kept
   const now = nowIso();
-  transaction(db, () => videos.forEach((v) => seenVideo.run({ ...meta(v), now })));
+  transaction(db, () => videos.forEach((v, index) => seenVideo.run({
+    ...meta(v), recommendationRank: Number.isInteger(v.recommendationRank) ? v.recommendationRank : index, now,
+  })));
   return { received: videos.length, ignoredShorts: all.length - videos.length };
 });
 
@@ -141,6 +165,16 @@ app.post('/api/videos/:id/action', async (req, reply) => {
   if (!VIDEO_ID.test(id)) return reply.code(400).send({ error: 'invalid video id' });
   if (!ACTIONS[action]) return reply.code(400).send({ error: `action must be one of ${Object.keys(ACTIONS).join(', ')}` });
   return transaction(db, () => applyAction(id, action, req.body, nowIso()));
+});
+
+app.post('/api/videos/:id/started', async (req, reply) => {
+  const { id } = req.params;
+  if (!VIDEO_ID.test(id)) return reply.code(400).send({ error: 'invalid video id' });
+  return transaction(db, () => {
+    const video = getVideo.get(id);
+    if (video?.state === 'watched') return { started: true, video };
+    return { started: true, video: applyAction(id, 'done', req.body, nowIso()) };
+  });
 });
 
 // Several decisions at once, e.g. from the check-in modal: [{ id, action }]
