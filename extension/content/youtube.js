@@ -51,19 +51,21 @@
     if (!toastHost?.host.isConnected) {
       toastHost = shadowHost('ytq-toast', `
         .toast { position: fixed; left: 24px; bottom: 24px; z-index: 2147483000; background: #0f0f0f; color: #fff;
-          padding: 10px 16px; border-radius: 8px; font-size: 14px; box-shadow: 0 4px 16px rgba(0,0,0,.3);
+          padding: 12px 18px; border-radius: 8px; font-size: 14px; font-weight: 500; box-shadow: 0 4px 16px rgba(0,0,0,.3);
           opacity: 0; transform: translateY(8px); transition: opacity .2s, transform .2s; max-width: 420px; }
         .toast.show { opacity: 1; transform: none; }
         .toast.error { background: #a00; }`);
-      toastHost.el = h('div', { class: 'toast', role: 'status' });
+      toastHost.el = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' });
       toastHost.root.append(toastHost.el);
       document.body.append(toastHost.host);
     }
     const el = toastHost.el;
     el.textContent = message;
     el.className = `toast show ${kind}`;
+    el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+    el.setAttribute('aria-live', kind === 'error' ? 'assertive' : 'polite');
     clearTimeout(toastHost.timer);
-    toastHost.timer = setTimeout(() => { el.className = `toast ${kind}`; }, 3200);
+    toastHost.timer = setTimeout(() => { el.className = `toast ${kind}`; }, kind === 'error' ? 8000 : 5000);
   }
 
   // ---------- reading YouTube's page ----------
@@ -141,11 +143,19 @@
       const id = linkVideoId(a);
       if (btn) {
         // YouTube recycles cards: if this one now shows another video, reset the button.
-        if (btn.dataset.video !== id) { btn.dataset.video = id; btn.classList.remove('ytq-saved', 'ytq-error'); btn.replaceChildren(icon('plus')); }
+        if (btn.dataset.video !== id) {
+          btn.dataset.video = id;
+          btn.disabled = false;
+          btn.classList.remove('ytq-saved', 'ytq-error', 'ytq-saving');
+          btn.title = 'Add to your backlog';
+          btn.setAttribute('aria-label', 'Add to your backlog');
+          btn.replaceChildren(icon('plus'), h('span', {}, 'Add'));
+        }
         continue;
       }
       if (getComputedStyle(parent).position === 'static') parent.classList.add('ytq-positioned');
-      btn = h('button', { type: 'button', class: 'ytq-add', title: 'Save to backlog', 'aria-label': 'Save to backlog' }, icon('plus'));
+      btn = h('button', { type: 'button', class: 'ytq-add', title: 'Add to your backlog', 'aria-label': 'Add to your backlog' },
+        icon('plus'), h('span', {}, 'Add'));
       btn.dataset.video = id;
       for (const type of ['pointerdown', 'mousedown', 'mouseup', 'touchstart']) btn.addEventListener(type, (e) => e.stopPropagation());
       btn.addEventListener('click', async (e) => {
@@ -154,15 +164,35 @@
         const link = [...parent.querySelectorAll('a[href*="/watch?v="]')][0] ?? a;
         const video = cardVideo(link);
         if (!video.id) return;
+        const savingId = video.id;
+        btn.disabled = true;
+        btn.classList.remove('ytq-error', 'ytq-saved');
+        btn.classList.add('ytq-saving');
+        btn.title = 'Adding to your backlog…';
+        btn.setAttribute('aria-label', 'Adding to your backlog');
+        btn.replaceChildren(icon('refresh'), h('span', {}, 'Saving…'));
         try {
           await api('POST', '/api/videos', video);
-          btn.classList.add('ytq-saved');
-          btn.replaceChildren(icon('check'));
-          toast(`Saved: ${video.title ?? video.id}`);
+          if (btn.dataset.video === savingId) {
+            btn.classList.remove('ytq-saving');
+            btn.classList.add('ytq-saved');
+            btn.title = 'Added to your backlog';
+            btn.setAttribute('aria-label', 'Added to your backlog');
+            btn.replaceChildren(icon('check'), h('span', {}, 'Added'));
+          }
+          toast(`Added to your backlog: ${video.title ?? video.id}`);
           refreshPanel();
         } catch (err) {
-          btn.classList.add('ytq-error');
-          toast(err.message, 'error');
+          if (btn.dataset.video === savingId) {
+            btn.classList.remove('ytq-saving');
+            btn.classList.add('ytq-error');
+            btn.title = 'Could not add video. Click to retry.';
+            btn.setAttribute('aria-label', 'Could not add video. Click to retry.');
+            btn.replaceChildren(icon('refresh'), h('span', {}, 'Retry'));
+          }
+          toast(`Couldn't add ${video.title ?? video.id}: ${err.message}`, 'error');
+        } finally {
+          if (btn.dataset.video === savingId) btn.disabled = false;
         }
       });
       parent.append(btn);

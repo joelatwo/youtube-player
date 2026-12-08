@@ -1,0 +1,7 @@
+{
+  "name": "youtube-player",
+  "private": true,
+  "scripts": {
+    "start": "npm --prefix server run start"
+  }
+}

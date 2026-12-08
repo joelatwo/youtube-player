@@ -21,7 +21,7 @@ server keeps the data in SQLite.
 
 | Where | What |
 |---|---|
-| Any thumbnail (hover) | **＋** saves the video to your backlog. Shorts and playlists don't get one. |
+| Any thumbnail | **＋ Add** saves the video to your backlog. The button stays visible; it shows Added or Retry, with a clear success/error message. Shorts and playlists don't get one. |
 | Under the player | **✓** done · **⏭** skip (back to the backlog for 24 h) · **✕** remove · **↻** watch again (back in 14 days) · **＋** save. The first three play your next video. |
 | Top of the sidebar | **Up next**: the next 25 from your mixed queue (Saved / Again / New), in a scrolling list. Click to play; hover for not now / remove; drag to reorder. Your order decides what plays next, until you change direction or mix. Buttons: auto-advance on/off, check in, refresh. |
 | When a video ends | Your next queued video plays instead of YouTube's pick. If your queue is empty, YouTube's autoplay goes ahead. Real playlists you start are left alone. |
