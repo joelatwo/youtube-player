@@ -7,14 +7,15 @@
   min-width: 28px;
   height: 30px;
   padding: 0 10px;
-  border: none;
+  border: 1px solid rgba(0, 0, 0, 0.45);
   border-radius: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  background: rgba(0, 0, 0, 0.78);
-  color: #fff;
+  background: #fff;
+  color: #0f0f0f;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
   font: 500 12px Roboto, Arial, sans-serif;
   cursor: pointer;
   opacity: 1;
@@ -22,14 +23,16 @@
 }
 .ytq-add:hover {
   transform: scale(1.12);
-  background: #000;
+  background: #f1f1f1;
 }
 .ytq-add.ytq-saved,
 .ytq-add.ytq-saving {
-  background: #1a7f37;
+  background: #5bd37a;
+  color: #0f0f0f;
 }
 .ytq-add.ytq-error {
-  background: #c00;
+  background: #ff6b6b;
+  color: #0f0f0f;
 }
 .ytq-add:disabled {
   cursor: wait;
@@ -42,21 +45,4 @@
 }
 .ytq-positioned {
   position: relative;
-}
-html[dark] .ytq-add {
-  background: #f1f1f1;
-  color: #0f0f0f;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
-}
-html[dark] .ytq-add:hover {
-  background: #fff;
-}
-html[dark] .ytq-add.ytq-saved,
-html[dark] .ytq-add.ytq-saving {
-  background: #5bd37a;
-  color: #0f0f0f;
-}
-html[dark] .ytq-add.ytq-error {
-  background: #ff6b6b;
-  color: #0f0f0f;
 }

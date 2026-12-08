@@ -114,8 +114,8 @@
 
   // Styles for the shared pieces. Light by default; dark when YouTube is dark (html[dark]),
   // or, in the popup, when the system is dark.
-  const DARK_VARS = `--ytq-bg:#212121; --ytq-raised:#2b2b2b; --ytq-fg:#f1f1f1; --ytq-muted:#aaa; --ytq-line:rgba(255,255,255,.28);
-    --ytq-soft:rgba(255,255,255,.14); --ytq-hover:rgba(255,255,255,.23); --ytq-accent:#3ea6ff; --ytq-on:#f1f1f1; --ytq-on-fg:#0f0f0f;
+  const DARK_VARS = `--ytq-bg:#212121; --ytq-raised:#2b2b2b; --ytq-fg:#f1f1f1; --ytq-muted:#aaa; --ytq-line:rgba(255,255,255,.45);
+    --ytq-soft:rgba(255,255,255,.2); --ytq-hover:rgba(255,255,255,.3); --ytq-accent:#3ea6ff; --ytq-on:#f1f1f1; --ytq-on-fg:#0f0f0f;
     --ytq-danger:#ff6b6b; --ytq-ok:#5bd37a;`;
   const CSS = `
     :host, .ytq-root {
@@ -131,7 +131,7 @@
     .ytq-muted { color: var(--ytq-muted); }
     .ytq-icon-btn {
       display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px;
-      border: 1px solid var(--ytq-line); border-radius: 50%; background: var(--ytq-soft); cursor: pointer; padding: 0; flex: none;
+      border: 2px solid currentColor; border-radius: 50%; background: var(--ytq-raised); cursor: pointer; padding: 0; flex: none;
     }
     .ytq-icon-btn:hover { background: var(--ytq-hover); }
     .ytq-icon-btn:focus-visible, .ytq-chip:focus-visible, .ytq-seg button:focus-visible { outline: 2px solid var(--ytq-accent); outline-offset: 2px; }
