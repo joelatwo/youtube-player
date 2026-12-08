@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "start": "npm --prefix server run start",
+    "test:extension": "node --test extension/test/session.test.mjs",
     "extension:lint": "web-ext lint --source-dir extension",
     "extension:sign": "web-ext sign --source-dir extension --artifacts-dir web-ext-artifacts --channel unlisted"
   },

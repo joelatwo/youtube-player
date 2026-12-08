@@ -1,5 +1,51 @@
 // The YouTube page asks the worker to call the server on its behalf.
+const SESSION_IDLE_MS = 60 * 60 * 1000;
+let activityQueue = Promise.resolve();
+
+function getStorage(key) {
+  if (globalThis.browser?.storage?.local) return globalThis.browser.storage.local.get(key);
+  return new Promise((resolve, reject) => {
+    chrome.storage.local.get(key, (values) => {
+      const error = chrome.runtime.lastError;
+      if (error) reject(new Error(error.message));
+      else resolve(values);
+    });
+  });
+}
+
+function setStorage(values) {
+  if (globalThis.browser?.storage?.local) return globalThis.browser.storage.local.set(values);
+  return new Promise((resolve, reject) => {
+    chrome.storage.local.set(values, () => {
+      const error = chrome.runtime.lastError;
+      if (error) reject(new Error(error.message));
+      else resolve();
+    });
+  });
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.type === 'youtube-activity') {
+    const update = async () => {
+      const now = Date.now();
+      const values = await getStorage(['youtubeActivityAt', 'youtubeSessionPromptPending']);
+      const previous = Number(values.youtubeActivityAt) || 0;
+      const wasIdle = !previous || now - previous >= SESSION_IDLE_MS;
+      const pending = Boolean(values.youtubeSessionPromptPending) || wasIdle;
+      const showPrompt = msg.promptEligible === true && pending;
+      await setStorage({
+        youtubeActivityAt: now,
+        youtubeSessionPromptPending: showPrompt ? false : pending,
+      });
+      return { ok: true, showPrompt };
+    };
+
+    const operation = activityQueue.then(update, update);
+    activityQueue = operation.then(() => {}, () => {});
+    operation.then(sendResponse, (err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
+
   if (msg?.type !== 'api') return false;
 
   const sendRequest = ({ serverUrl } = {}) => {

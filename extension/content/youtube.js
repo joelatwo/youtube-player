@@ -284,6 +284,8 @@
 
   const BAR_CSS = `
     .bar { display: flex; align-items: center; gap: 8px; margin: 12px 0 4px; flex-wrap: wrap; }
+    .save-later { width: auto; padding: 0 12px; border-radius: 18px; gap: 6px; white-space: nowrap; }
+    .save-later span { font-size: 13px; font-weight: 500; }
     .status { margin-left: 4px; font-size: 13px; color: var(--ytq-muted); }
     .status b { color: var(--ytq-fg); font-weight: 500; }
     .sep { width: 1px; height: 24px; background: var(--ytq-line); margin: 0 2px; }`;
@@ -302,7 +304,8 @@
       iconButton('x', 'Remove: no longer interested, play next', () => act('remove')),
       h('span', { class: 'sep' }),
       iconButton('again', 'Watch again later', () => act('rewatch')),
-      iconButton('plus', 'Save to backlog', () => act('save')),
+      h('button', { type: 'button', class: 'ytq-icon-btn save-later', title: 'Save this video for later', 'aria-label': 'Save this video for later', onclick: () => act('save') },
+        icon('plus'), h('span', {}, 'Save for later')),
       bar.status));
     below.prepend(bar.host);
     refreshBarStatus();
@@ -343,7 +346,7 @@
       if (['done', 'skip', 'remove'].includes(action)) {
         await advance(action, video, row);
       } else {
-        toast(action === 'save' ? 'Saved to backlog' : 'Will come back in 2 weeks');
+        toast(action === 'save' ? 'Saved for later' : 'Will come back in 2 weeks');
         refreshBarStatus();
         refreshPanel();
       }
@@ -404,10 +407,29 @@
   let endedFor = null;
   let startedFor = null;
   let startedPromise = null;
+  let lastActivityReportAt = 0;
+  function reportYoutubeActivity(promptEligible = false, force = false) {
+    const now = Date.now();
+    if (!force && now - lastActivityReportAt < 5 * 60_000) return;
+    lastActivityReportAt = now;
+    chrome.runtime.sendMessage({ type: 'youtube-activity', promptEligible }, (result) => {
+      if (chrome.runtime.lastError) {
+        if (promptEligible) toast(`Couldn't check your YouTube session: ${chrome.runtime.lastError.message}`, 'error');
+        return;
+      }
+      if (!result?.ok) {
+        if (promptEligible) toast(`Couldn't check your YouTube session: ${result?.error || 'No response from the extension'}`, 'error');
+        return;
+      }
+      if (result.showPrompt && currentId() && !inPlaylist()) openCheckin({ sessionStart: true });
+    });
+  }
+
   function onVideoStarted() {
-    if (location.pathname !== '/watch' || inPlaylist() || player()?.classList.contains('ad-showing')) return;
+    if (location.pathname !== '/watch' || player()?.classList.contains('ad-showing')) return;
+    reportYoutubeActivity(!inPlaylist(), true);
     const video = pageVideo();
-    if (!video.id || startedFor === video.id) return;
+    if (inPlaylist() || !video.id || startedFor === video.id) return;
     startedFor = video.id;
     startedPromise = api('POST', `/api/videos/${video.id}/started`, video)
       .then((result) => {
@@ -428,6 +450,7 @@
       v.addEventListener('ended', () => onVideoEnded('ended'));
       v.addEventListener('playing', onVideoStarted);
       v.addEventListener('timeupdate', () => {
+        if (!v.paused) reportYoutubeActivity(!inPlaylist());
         if (!v.paused && Number.isFinite(v.duration) && v.duration > 0 && v.duration - v.currentTime < 0.5) onVideoEnded('time');
       });
       if (!v.paused) onVideoStarted();
@@ -646,7 +669,7 @@
     .actions { display: flex; justify-content: flex-end; margin-top: 20px; }`;
   let modalOpen = false;
 
-  async function openCheckin({ then } = {}) {
+  async function openCheckin({ then, sessionStart = false } = {}) {
     if (modalOpen) return;
     modalOpen = true;
     let data;
@@ -663,7 +686,7 @@
     const pending = []; // functions that return a decision, or null
 
     // Recap: ✓ is the default (nothing changes), ↻ marks it to watch again, + saves a YouTube pick.
-    const recapRows = state.recap.slice().reverse().map((r) => {
+    const recapRows = (sessionStart ? [] : state.recap.slice().reverse()).map((r) => {
       const choice = segmented([{ value: 'ok', icon: 'check', title: 'Fine as it is' }, { value: 'rewatch', icon: 'again', title: 'Watch again later' }], 'ok');
       let save = false;
       const saveBtn = r.fromYouTube ? iconButton('plus', 'Save to backlog', () => {
@@ -682,7 +705,7 @@
     });
 
     // Decisions: Keep is the default, so doing nothing changes nothing.
-    const decisionRows = data.decisions.map((d) => {
+    const decisionRows = (sessionStart ? [] : data.decisions).map((d) => {
       const choice = segmented([{ value: 'keep', label: 'Keep' }, { value: 'remove', label: 'Remove' }], 'keep');
       pending.push(() => (choice.get() === 'remove' ? { id: d.id, action: 'remove' } : null));
       return h('div', { class: 'row' },
@@ -696,6 +719,12 @@
 
     const picker = YTQ.directionPicker({ directions: data.directions, selectedIds: data.session.directions.map((d) => d.id) });
     const slider = YTQ.mixSlider(data.session.mix);
+    const sessionSections = sessionStart ? [] : [
+      h('h3', {}, 'Recap', h('small', {}, 'since the last check-in')),
+      recapRows.length ? recapRows : h('div', { class: 'empty' }, 'Nothing watched since the last check-in.'),
+      h('h3', {}, 'Decisions', h('small', {}, 'default: keep')),
+      decisionRows.length ? decisionRows : h('div', { class: 'empty' }, 'Nothing to decide right now.'),
+    ];
 
     let closing = false;
     const close = async () => {
@@ -729,23 +758,27 @@
     window.addEventListener('keydown', onKey, true);
 
     root.append(h('div', { class: 'overlay' },
-      h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Check-in' },
-        h('div', { class: 'top' }, h('h2', {}, 'Check-in'), iconButton('x', 'Close (keeps everything as shown)', close)),
-        h('h3', {}, 'Recap', h('small', {}, 'since the last check-in')),
-        recapRows.length ? recapRows : h('div', { class: 'empty' }, 'Nothing watched since the last check-in.'),
-        h('h3', {}, 'Decisions', h('small', {}, 'default: keep')),
-        decisionRows.length ? decisionRows : h('div', { class: 'empty' }, 'Nothing to decide right now.'),
-        h('h3', {}, 'Direction', h('small', {}, 'tick any, or type a new one')),
+      h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': sessionStart ? 'Choose what to watch' : 'Check-in' },
+        h('div', { class: 'top' },
+          h('h2', {}, sessionStart ? 'What do you want to watch now?' : 'Check-in'),
+          iconButton('x', sessionStart ? 'Close (keeps your current direction)' : 'Close (keeps everything as shown)', close)),
+        sessionStart ? h('p', { class: 'empty' }, 'Choose a direction for this session. Your video will keep playing while you choose.') : null,
+        sessionSections,
+        h('h3', {}, sessionStart ? 'Content direction' : 'Direction', h('small', {}, 'tick any, or type a new one')),
         picker.el,
         h('h3', {}, 'Mix'),
         slider.el,
-        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'ytq-primary', onclick: close }, 'Continue')))));
+        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'ytq-primary', onclick: close }, sessionStart ? 'Use this direction' : 'Continue')))));
     document.body.append(host);
   }
 
   // ---------- wiring ----------
 
   let scanTimer;
+  document.addEventListener('pointerdown', () => reportYoutubeActivity(), { passive: true });
+  document.addEventListener('keydown', () => reportYoutubeActivity());
+  document.addEventListener('scroll', () => reportYoutubeActivity(), { capture: true, passive: true });
+
   function scan() {
     clearTimeout(scanTimer);
     scanTimer = setTimeout(() => {
