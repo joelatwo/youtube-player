@@ -1,7 +1,12 @@
 {
-  "name": "youtube-player",
+  "name": "youtube",
   "private": true,
   "scripts": {
-    "start": "npm --prefix server run start"
+    "start": "npm --prefix server run start",
+    "extension:lint": "web-ext lint --source-dir extension",
+    "extension:sign": "web-ext sign --source-dir extension --artifacts-dir web-ext-artifacts --channel unlisted"
+  },
+  "devDependencies": {
+    "web-ext": "10.8.0"
   }
 }

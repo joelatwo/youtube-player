@@ -2,3 +2,4 @@ node_modules/
 data/
 takeout/
 server/node_modules/
+web-ext-artifacts/

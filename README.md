@@ -12,10 +12,30 @@ server keeps the data in SQLite.
    npm install
    npm start
    ```
-2. In Chrome, open `chrome://extensions`, turn on **Developer mode** (top right), click
-   **Load unpacked** and pick the `extension` folder. Pin it from the puzzle-piece menu.
-3. Open YouTube. After changing extension files, press the reload icon on its card in
-   `chrome://extensions` and refresh the YouTube tab.
+2. In Firefox, install the Mozilla-signed XPI using the [self-distribution steps](#firefox-self-distribution).
+3. Open YouTube. For development, reload the add-on in `about:debugging` and refresh the YouTube tab.
+
+### Firefox self-distribution
+
+The extension is signed by Mozilla for permanent installation in Firefox, but is not publicly
+listed on AMO. To create the signed XPI:
+
+1. Run `npm install` from the project root.
+2. Create an AMO account and generate API credentials at
+   [AMO API keys](https://addons.mozilla.org/developers/addon/api/key/).
+3. In PowerShell, set the credentials for this terminal session and run the linter and signer:
+   ```
+   $env:WEB_EXT_API_KEY = "your AMO JWT issuer"
+   $env:WEB_EXT_API_SECRET = "your AMO JWT secret"
+   npm run extension:lint
+   npm run extension:sign
+   ```
+4. Install the resulting `.xpi` from `web-ext-artifacts` in Firefox via **Add-ons and themes**
+   → gear menu → **Install Add-on From File…**.
+
+Keep the API credentials private; they are read from environment variables and are not saved
+in the repository. Firefox may require Mozilla to review the first submission before the XPI
+is available.
 
 ### What you get
 

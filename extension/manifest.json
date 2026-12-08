@@ -3,6 +3,14 @@
   "name": "YouTube Queue",
   "version": "0.1.0",
   "description": "Your own backlog and queue on top of YouTube: save, skip, remove, rewatch, and auto-advance.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "youtube-queue@joelatwo.dev",
+      "data_collection_permissions": {
+        "required": ["websiteActivity", "websiteContent"]
+      }
+    }
+  },
   "permissions": [
     "storage",
     "http://localhost/*",
