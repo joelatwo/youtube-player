@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "YouTube Queue",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Your own backlog and queue on top of YouTube: save, skip, remove, rewatch, and auto-advance.",
   "browser_specific_settings": {
     "gecko": {

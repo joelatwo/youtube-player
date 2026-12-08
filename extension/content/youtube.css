@@ -43,3 +43,20 @@
 .ytq-positioned {
   position: relative;
 }
+html[dark] .ytq-add {
+  background: #f1f1f1;
+  color: #0f0f0f;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
+}
+html[dark] .ytq-add:hover {
+  background: #fff;
+}
+html[dark] .ytq-add.ytq-saved,
+html[dark] .ytq-add.ytq-saving {
+  background: #5bd37a;
+  color: #0f0f0f;
+}
+html[dark] .ytq-add.ytq-error {
+  background: #ff6b6b;
+  color: #0f0f0f;
+}
