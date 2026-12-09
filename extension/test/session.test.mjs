@@ -4,6 +4,24 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const background = fs.readFileSync(new URL('../background.js', import.meta.url), 'utf8');
+const sharedUi = fs.readFileSync(new URL('../shared/ui.js', import.meta.url), 'utf8');
+
+class MockNode {
+  constructor() {
+    this.children = [];
+    this.listeners = {};
+  }
+  append(...children) { this.children.push(...children); }
+  setAttribute(name, value) { this[name] = value; }
+  addEventListener(name, listener) { this.listeners[name] = listener; }
+}
+
+function createUi() {
+  const document = { createElement: () => new MockNode() };
+  const context = vm.createContext({ document, Node: MockNode });
+  vm.runInContext(sharedUi, context);
+  return context.YTQ;
+}
 
 function createWorker() {
   let now = 1_000_000;
@@ -64,4 +82,15 @@ test('keeps a prompt pending while browsing and resets idle time on activity', a
   assert.equal((await worker.send(browsing)).showPrompt, false);
   worker.advance(2 * 60 * 1000);
   assert.equal((await worker.send(video)).showPrompt, false);
+});
+
+test('mix slider maps its new-only endpoint and only marks user input as changed', () => {
+  const slider = createUi().mixSlider({ backlog: 1, new: 3 });
+  const input = slider.el.children[1];
+
+  assert.equal(slider.hasChanged(), false);
+  input.value = '6';
+  input.listeners.input();
+  assert.deepEqual(JSON.parse(JSON.stringify(slider.getMix())), { backlog: 0, new: 3 });
+  assert.equal(slider.hasChanged(), true);
 });

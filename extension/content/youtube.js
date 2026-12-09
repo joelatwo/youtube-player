@@ -207,15 +207,13 @@
     clearTimeout(reportTimer);
     reportTimer = setTimeout(reportRecommendations, 2500);
   }
-  // Pages whose videos are worth offering as "new": home, the sidebar next to a video, your
-  // subscriptions feed, search results and channel pages. YouTube keeps pages you left in the DOM
-  // (hidden), so only look inside the one on screen.
+  // Pages whose videos are worth offering as "new": home, related sidebar, search and channel pages.
+  // Subscription-feed uploads are intentionally excluded.
   function recommendationScope() {
     const p = location.pathname;
     const visibleBrowse = () => document.querySelector('ytd-page-manager > ytd-browse:not([hidden])');
     if (p === '/watch') return document.querySelector('#secondary #related') ?? document.querySelector('#secondary');
     if (p === '/') return document.querySelector('ytd-browse[page-subtype="home"]:not([hidden])') ?? visibleBrowse();
-    if (p === '/feed/subscriptions') return visibleBrowse();
     if (p === '/results') return document.querySelector('ytd-page-manager > ytd-search:not([hidden])') ?? document.querySelector('ytd-search');
     if (/^\/(@[^/]+|channel\/UC[\w-]{22}|c\/[^/]+|user\/[^/]+)(\/(featured|videos|streams|playlists|search))?\/?$/.test(p)) return visibleBrowse();
     return null;
@@ -257,27 +255,8 @@
     if (!channels.length) return;
     channels.forEach((c) => reportedChannels.add(c.channelId ?? c.handle));
     api('POST', '/api/subscriptions', { channels })
-      .then((r) => { if (r?.added) toast(`Added ${r.added} subscription${r.added === 1 ? '' : 's'} to your queue's sources`); })
+      .then((r) => { if (r?.added) toast(`Added ${r.added} subscription${r.added === 1 ? '' : 's'} for review reports`); })
       .catch(() => channels.forEach((c) => reportedChannels.delete(c.channelId ?? c.handle)));
-  }
-
-  // Refresh button: check subscribed channels for new uploads (the server skips this if it
-  // checked in the last 30 minutes), then reload the list.
-  let checkingFeeds = false;
-  async function checkFeedsAndRefresh() {
-    if (checkingFeeds) return;
-    checkingFeeds = true;
-    panel?.refresh.classList.add('busy');
-    try {
-      const r = await api('POST', '/api/subscriptions/fetch', {});
-      if (!r.skipped && r.channels) toast(`Checked ${r.channels} channels: ${r.added} new upload${r.added === 1 ? '' : 's'}`);
-    } catch (err) {
-      toast(`Couldn't check subscriptions: ${err.message}`, 'error');
-    } finally {
-      checkingFeeds = false;
-      panel?.refresh.classList.remove('busy');
-      refreshPanel();
-    }
   }
 
   // ---------- the icon bar under the player ----------
@@ -394,7 +373,7 @@
     if (fallbackToYouTube) {
       document.querySelector('.ytp-next-button')?.click(); // YouTube's own autoplay pick
     } else {
-      toast('Your queue is empty for this direction. Pick another, or let YouTube choose.');
+      toast('Your queue is empty for these topics. Pick others, or let YouTube choose.');
     }
   }
 
@@ -517,8 +496,7 @@
     .item:hover .tools { display: flex; }
     .tools .ytq-icon-btn { background: var(--ytq-raised); box-shadow: 0 1px 4px rgba(0,0,0,.25); }
     .empty { font-size: 13px; color: var(--ytq-muted); padding: 8px 0; }
-    .busy svg { animation: ytq-spin 1s linear infinite; }
-    @keyframes ytq-spin { to { transform: rotate(360deg); } }`;
+  `;
   let panel;
 
   function ensurePanel() {
@@ -535,8 +513,11 @@
       h('div', { class: 'head' },
         h('span', { class: 'title' }, 'Up next'),
         panel.auto,
-        iconButton('compass', 'Check in: recap, decisions and direction', () => openCheckin(), 'small'),
-        panel.refresh = iconButton('refresh', 'Refresh, and check subscribed channels for new uploads', checkFeedsAndRefresh, 'small')),
+        iconButton('compass', 'Check in: recap, decisions and saved topics', () => openCheckin(), 'small'),
+        iconButton('refresh', 'Refresh YouTube recommendations', () => {
+          scheduleReport();
+          refreshPanel();
+        }, 'small')),
       panel.session,
       panel.items));
     secondary.prepend(panel.host);
@@ -578,11 +559,11 @@
       return;
     }
     if (seq !== panelSeq) return;
-    panel.session.textContent = `${q.directions.length ? q.directions.join(' · ') : 'All directions'}  ·  mix ${mixLabel(q.mix)}  ·  ` +
+    panel.session.textContent = `${q.tags.length ? q.tags.join(' · ') : 'All topics'}  ·  mix ${mixLabel(q.mix)}  ·  ` +
       `${q.available.backlog} saved, ${q.available.new} new`;
     if (!q.queue.length) {
       panel.items.replaceChildren(h('div', { class: 'empty' },
-        q.directions.length ? 'Nothing matches the selected directions. Check in to change direction, or YouTube picks next.' : 'Your queue is empty. Save videos with +.'));
+        q.tags.length ? 'Nothing matches the selected topics. Check in to change them, or YouTube picks next.' : 'Your queue is empty. Save videos with +.'));
       return;
     }
     panel.items.replaceChildren(...q.queue.map((v) => {
@@ -717,7 +698,7 @@
         choice.el);
     });
 
-    const picker = YTQ.directionPicker({ directions: data.directions, selectedIds: data.session.directions.map((d) => d.id) });
+    const picker = YTQ.tagPicker({ tags: data.tags, selectedIds: data.session.tags.map((tag) => tag.id) });
     const slider = YTQ.mixSlider(data.session.mix);
     const sessionSections = sessionStart ? [] : [
       h('h3', {}, 'Recap', h('small', {}, 'since the last check-in')),
@@ -747,7 +728,7 @@
     // Listen on window, capture phase, so YouTube's shortcuts (k, j, f...) never see keys meant for the modal.
     // Typing still works: stopping propagation doesn't cancel the key's default action.
     const onKey = (e) => {
-      if (e.key === 'Escape' || (e.key === 'Enter' && root.activeElement === picker.input)) {
+      if (e.key === 'Escape') {
         e.preventDefault();
         e.stopImmediatePropagation();
         close();
@@ -761,14 +742,14 @@
       h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': sessionStart ? 'Choose what to watch' : 'Check-in' },
         h('div', { class: 'top' },
           h('h2', {}, sessionStart ? 'What do you want to watch now?' : 'Check-in'),
-          iconButton('x', sessionStart ? 'Close (keeps your current direction)' : 'Close (keeps everything as shown)', close)),
-        sessionStart ? h('p', { class: 'empty' }, 'Choose a direction for this session. Your video will keep playing while you choose.') : null,
+          iconButton('x', sessionStart ? 'Close (keeps your current topics)' : 'Close (keeps everything as shown)', close)),
+        sessionStart ? h('p', { class: 'empty' }, 'Choose topics from your saved videos. Your video will keep playing while you choose.') : null,
         sessionSections,
-        h('h3', {}, sessionStart ? 'Content direction' : 'Direction', h('small', {}, 'tick any, or type a new one')),
+        h('h3', {}, 'Saved topics', h('small', {}, 'select any that interest you')),
         picker.el,
         h('h3', {}, 'Mix'),
         slider.el,
-        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'ytq-primary', onclick: close }, sessionStart ? 'Use this direction' : 'Continue')))));
+        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'ytq-primary', onclick: close }, sessionStart ? 'Use these topics' : 'Continue')))));
     document.body.append(host);
   }
 

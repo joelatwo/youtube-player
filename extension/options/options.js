@@ -32,7 +32,7 @@ document.getElementById('save').addEventListener('click', async () => {
   try {
     await api('GET', '/api/health');
     const q = await api('GET', '/api/queue?count=1');
-    result.textContent = `Connected. ${q.available.backlog} saved videos match the current direction.`;
+    result.textContent = `Connected. ${q.available.backlog} saved videos match the current topics.`;
     result.className = 'ok';
   } catch (err) {
     result.textContent = `Saved, but: ${err.message}`;

@@ -43,31 +43,30 @@ is available.
 |---|---|
 | Any thumbnail | **＋ Add** saves the video to your backlog. The button stays visible; it shows Added or Retry, with a clear success/error message. Shorts and playlists don't get one. |
 | Under the player | **✓** done · **⏭** skip (back to the backlog for 24 h) · **✕** remove · **↻** watch again (back in 14 days) · **＋ Save for later**. The first three play your next video. |
-| Start of a new session | After an hour without YouTube activity, the first video brings up a direction picker. It keeps playing while you choose what to watch. |
-| Top of the sidebar | **Up next**: the next 25 from your mixed queue (Saved / Again / New), in a scrolling list. Click to play; hover for not now / remove; drag to reorder. Your order decides what plays next, until you change direction or mix. Buttons: auto-advance on/off, check in, refresh. |
+| Start of a new session | After an hour without YouTube activity, the first video brings up generated topic tags from your saved videos. It keeps playing while you choose what to watch. |
+| Top of the sidebar | **Up next**: the next 25 from your mixed queue (Saved / Again / New), in a scrolling list. Click to play; hover for not now / remove; drag to reorder. Your order decides what plays next, until you change topics or mix. Buttons: auto-advance on/off, check in, refresh YouTube recommendations. |
 | When a video ends | Your next queued video plays instead of YouTube's pick. If your queue is empty, YouTube's autoplay goes ahead. Real playlists you start are left alone. |
-| Every 3 videos, or 3 skips in a row | The **check-in**: recap (✓ or ↻ watch again, ＋ for YouTube picks), decisions (default Keep), direction chips plus a text box, and the mix slider. ✕, Esc and Continue all apply what's shown. |
-| Toolbar button | Directions, mix slider and auto-advance, any time. |
+| Every 3 videos, or 3 skips in a row | The **check-in**: recap (✓ or ↻ watch again, ＋ for YouTube picks), decisions (default Keep), generated topic tags, and the mix slider. ✕, Esc and Continue all apply what's shown. |
+| Toolbar button | Saved-video topic tags, mix slider and auto-advance, any time. |
 | Options page | The server address (later: your home box). |
 
-"New" videos come from two places, and only those that fit a ticked direction are queued. The
-default mix is three new videos for each saved video. Matching new videos are ranked using both
-their order in YouTube's recommendations (70% of the ranking) and their fit to your selected
-directions (30%). Starting a video outside a real playlist marks it watched and removes it from
-the queue; use
-**Watch again** or **＋ Save** to add it back.
-- **Pages you browse**: the extension reports the videos on the home page, the sidebar next to
-  a video, your subscriptions feed, search results and channel pages. Shorts and live streams
-  are left out.
-- **Your subscriptions**: the server reads each subscribed channel's public uploads feed and adds
-  uploads from the last 45 days (no Shorts). It does this when you press **refresh** in Up next
-  (at most every 30 minutes) or run `npm run fetch`. A video from a channel you subscribe to
-  ranks a little higher.
+The queue uses saved backlog and due rewatch videos, plus YouTube recommendations seen on the
+home page, the related sidebar, search results and channel pages. Subscription-feed and RSS
+uploads are no longer added to the queue. Older YouTube candidates do not record which page
+they came from, so any previously captured from the subscription feed cannot be distinguished
+retroactively. Shorts and live streams are left out. Topic tags are generated from
+saved-video titles and channel names; selecting tags filters both saved videos and YouTube
+recommendations, while leaving them unselected shows all. The default mix is three new videos for
+each saved video. Matching recommendations are ranked using both their order in YouTube's
+recommendations (70% of the ranking) and their fit to the selected topics (30%). Starting a video
+outside a real playlist marks it watched and removes it from the queue; use **Watch again** or
+**＋ Save** to add it back.
 
-To load your subscriptions, save youtube.com/feed/channels (scroll to the bottom first, then
-Ctrl+S) and run `node scripts/import-html.js "All subscriptions - YouTube.html"`, or drop the
-page into `data/inbox/` before a review. After that, opening that page with the extension on
-adds any new subscriptions by itself.
+Subscription names can still be imported for historical review reports. Save
+youtube.com/feed/channels (scroll to the bottom first, then Ctrl+S) and run
+`node scripts/import-html.js "All subscriptions - YouTube.html"`, or drop the page into
+`data/inbox/` before a review. After that, opening the page with the extension on records new
+subscriptions for reports; it does not add their uploads to the queue.
 
 ## 1. Export your YouTube data
 
@@ -118,7 +117,8 @@ through the queue go into history as you watch, so there is always something new
 - **Shorts are never kept**: anything 3 minutes or under, a `/shorts/` link, or a `#shorts` tag is
   left out of history and recommendations. Videos you save yourself are always kept.
 
-Directions are seeded from `data/directions.json` with `npm run seed`.
+Historical review categories are seeded from `data/directions.json` with `npm run seed`.
+Queue topics are generated dynamically from saved-video titles and channel names instead.
 
 ## 3. Run on the home box (Windows + Docker)
 
@@ -141,6 +141,7 @@ Check it from your PC: `http://<box-name>:4600/api/health`.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/queue?count=5&exclude=id1,id2` | Mixed queue for the current session |
+| GET | `/api/tags` | Generated topic tags from saved backlog and due rewatch videos |
 | PUT | `/api/queue/order` | The order you dragged Up next into (`{ ids: [...] }`) |
 | POST | `/api/videos` | Save a video to the backlog (`{ id, title, channelId, channelTitle, durationSec }`) |
 | POST | `/api/videos/:id/started` | Mark a video watched as soon as playback begins |
@@ -148,10 +149,10 @@ Check it from your PC: `http://<box-name>:4600/api/health`.
 | POST | `/api/videos/:id/action` | `{ action }`: `done`, `skip`, `remove`, `rewatch`, `save` or `keep` |
 | POST | `/api/decisions` | Several actions at once (check-in modal) |
 | GET/POST/PATCH/DELETE | `/api/directions` | Saved directions |
-| GET/PUT | `/api/session` | Ticked directions and the mix slider (`{ directionIds, mix: { backlog, new } }`) |
+| GET/PUT | `/api/session` | Selected generated tags and the mix slider (`{ tags, mix: { backlog, new } }`) |
 | GET | `/api/checkin` | Data for the check-in modal |
 | GET/POST | `/api/subscriptions` | Subscribed channels; add some (`{ channels: [{ channelId or handle, title }] }`) |
-| POST | `/api/subscriptions/fetch` | Check subscribed channels for new uploads (`{ force: true }` skips the 30-minute limit) |
+| POST | `/api/subscriptions/fetch` | Import subscribed-channel uploads as RSS candidates; these are excluded from the queue |
 
 Rules: skip = back to the backlog with a 24-hour cooldown. Watch again = back in the queue after
 14 days. The backlog plays oldest first among equally good matches.

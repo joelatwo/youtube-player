@@ -63,43 +63,59 @@
   function mixSlider(mix) {
     const value = h('span', { class: 'ytq-mix-value' });
     const input = h('input', { type: 'range', min: 0, max: MIX_STEPS.length - 1, step: 1, class: 'ytq-mix-range', 'aria-label': 'Mix of backlog and new videos' });
+    let changed = false;
     input.value = String(mixIndex(mix));
-    const update = () => { value.textContent = mixLabel(MIX_STEPS[input.value]); };
+    const update = () => {
+      changed = true;
+      value.textContent = mixLabel(MIX_STEPS[input.value]);
+    };
     input.addEventListener('input', update);
-    update();
+    value.textContent = mixLabel(MIX_STEPS[input.value]);
     const el = h('div', { class: 'ytq-mix' },
       h('span', { class: 'ytq-mix-end' }, 'Backlog'), input, h('span', { class: 'ytq-mix-end' }, 'New'), value);
-    return { el, getMix: () => ({ ...MIX_STEPS[input.value] }) };
+    return { el, getMix: () => ({ ...MIX_STEPS[input.value] }), hasChanged: () => changed };
   }
 
-  // Tick any number of saved directions, or type a new one.
-  function directionPicker({ directions, selectedIds }) {
+  // Select generated tags from saved-video titles and channel names.
+  function tagPicker({ tags, selectedIds }) {
     const selected = new Set(selectedIds);
-    const chips = directions.map((d) => {
-      const chip = h('button', { type: 'button', class: 'ytq-chip', 'aria-pressed': String(selected.has(d.id)) },
-        icon('check', 14), h('span', {}, d.name));
-      chip.addEventListener('click', () => {
-        if (selected.has(d.id)) selected.delete(d.id); else selected.add(d.id);
-        chip.setAttribute('aria-pressed', String(selected.has(d.id)));
-      });
-      return chip;
-    });
-    const input = h('input', { type: 'text', class: 'ytq-text', placeholder: 'or type a new direction…', maxlength: 80 });
-    const el = h('div', { class: 'ytq-directions' },
-      h('div', { class: 'ytq-chips' }, chips.length ? chips : h('span', { class: 'ytq-muted' }, 'No saved directions yet.')),
-      input);
-    return { el, input, getSelected: () => [...selected], getNewText: () => input.value.trim() };
+    let changed = false;
+    const input = h('input', { type: 'search', class: 'ytq-text', placeholder: 'Search saved topics…', 'aria-label': 'Search saved topics' });
+    const chips = h('div', { class: 'ytq-chips ytq-tag-list' });
+    const note = h('span', { class: 'ytq-muted ytq-tag-note' },
+      tags.length ? 'Choose any topics; no selection includes all saved videos and YouTube recommendations.' :
+        'Save videos to generate topics, or leave none selected to show all saved videos and YouTube recommendations.');
+    const render = () => {
+      const query = input.value.trim().toLocaleLowerCase();
+      const matches = tags.filter((tag) => tag.name.toLocaleLowerCase().includes(query));
+      if (!matches.length) {
+        chips.replaceChildren(h('span', { class: 'ytq-muted' }, tags.length ? 'No matching topics.' : 'No saved topics yet.'));
+        return;
+      }
+      chips.replaceChildren(...matches.map((tag) => {
+        const chip = h('button', { type: 'button', class: 'ytq-chip', 'aria-pressed': String(selected.has(tag.id)) },
+          icon('check', 14), h('span', {}, tag.name), h('span', { class: 'ytq-tag-count' }, tag.count));
+        chip.addEventListener('click', () => {
+          if (selected.has(tag.id)) selected.delete(tag.id); else selected.add(tag.id);
+          changed = true;
+          chip.setAttribute('aria-pressed', String(selected.has(tag.id)));
+        });
+        return chip;
+      }));
+    };
+    input.addEventListener('input', render);
+    render();
+    const el = h('div', { class: 'ytq-tag-picker' },
+      input, chips, note);
+    return { el, input, getSelected: () => [...selected], hasChanged: () => changed };
   }
 
-  // Save what the picker and slider show as the session. A typed direction is added to the list.
+  // Save what the generated-tag picker and slider show as the session.
   async function applySession(api, picker, slider) {
-    const ids = picker.getSelected();
-    const text = picker.getNewText();
-    if (text) {
-      const created = await api('POST', '/api/directions', { name: text });
-      if (!ids.includes(created.id)) ids.push(created.id);
-    }
-    return api('PUT', '/api/session', { directionIds: ids, mix: slider.getMix() });
+    const session = {};
+    if (picker.hasChanged()) session.tags = picker.getSelected();
+    if (slider.hasChanged()) session.mix = slider.getMix();
+    return api('PUT', '/api/session', session);
   }
 
   const formatDuration = (sec) => {
@@ -146,6 +162,10 @@
     .ytq-chip svg { opacity: 0; width: 0; transition: width .1s; }
     .ytq-chip[aria-pressed="true"] { background: var(--ytq-on); color: var(--ytq-on-fg); border-color: var(--ytq-on); }
     .ytq-chip[aria-pressed="true"] svg { opacity: 1; width: 14px; }
+    .ytq-chip[aria-pressed="true"] .ytq-tag-count { color: currentColor; }
+    .ytq-tag-list { max-height: 180px; overflow-y: auto; align-content: flex-start; }
+    .ytq-tag-count { color: var(--ytq-muted); font-size: 11px; }
+    .ytq-tag-note { display: block; margin-top: 6px; font-size: 12px; }
     .ytq-text {
       width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--ytq-line);
       background: var(--ytq-bg); color: var(--ytq-fg); font: inherit;
@@ -185,5 +205,5 @@
     return { el: h('div', { class: 'ytq-seg', role: 'group' }, buttons), get: () => current };
   }
 
-  globalThis.YTQ = { h, icon, iconButton, segmented, MIX_STEPS, mixIndex, mixLabel, mixSlider, directionPicker, applySession, formatDuration, thumbnail, CSS };
+  globalThis.YTQ = { h, icon, iconButton, segmented, MIX_STEPS, mixIndex, mixLabel, mixSlider, tagPicker, applySession, formatDuration, thumbnail, CSS };
 })();

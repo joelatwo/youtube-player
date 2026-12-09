@@ -1,5 +1,6 @@
 import { getSetting, nowIso } from './db.js';
 import { isShort } from './shorts.js';
+import { generateTags } from './tags.js';
 
 const DEFAULT_MIX = { backlog: 1, new: 3 };
 const YOUTUBE_ORDER_WEIGHT = 0.7;
@@ -16,13 +17,24 @@ export function rowToDirection(row) {
 }
 
 export function getSession(db) {
-  const directions = db.prepare('SELECT * FROM directions WHERE selected = 1 ORDER BY name').all().map(rowToDirection);
-  return { directions, mix: getSetting(db, 'mix', DEFAULT_MIX) };
+  const availableTags = new Map(getTags(db).map((tag) => [tag.id, tag]));
+  const selectedIds = getSetting(db, 'selected_tags', []);
+  const tags = selectedIds.map((id) => availableTags.get(id)).filter(Boolean);
+  return { tags, mix: getSetting(db, 'mix', DEFAULT_MIX) };
+}
+
+export function getTags(db) {
+  const now = nowIso();
+  const saved = db.prepare(`
+    SELECT title, channel_title FROM videos
+    WHERE state = 'backlog' OR (state = 'rewatch' AND rewatch_at <= ?)
+  `).all(now);
+  return generateTags(saved);
 }
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// Score a video against the selected directions. No directions selected = everything matches.
+// Score a video against one curated direction, for historical review reports.
 export function makeMatcher(directions) {
   if (!directions.length) return () => 1;
   const keywords = [...new Set(directions.flatMap((d) => d.keywords.map((k) => k.toLowerCase())))]
@@ -34,6 +46,16 @@ export function makeMatcher(directions) {
     for (const re of keywords) if (re.test(text)) score++;
     if (channels.has((v.channel_id ?? '').toLowerCase()) || channels.has((v.channel_title ?? '').toLowerCase())) score += 2;
     return score;
+  };
+}
+
+export function makeTagMatcher(tags) {
+  if (!tags.length) return () => 1;
+  const patterns = tags.map((tag) =>
+    new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(tag)}($|[^\\p{L}\\p{N}])`, 'iu'));
+  return (video) => {
+    const text = `${video.title ?? ''} ${video.channel_title ?? ''}`;
+    return patterns.filter((pattern) => pattern.test(text)).length;
   };
 }
 
@@ -65,16 +87,8 @@ export function interleave(backlog, fresh, mix, count) {
 }
 
 export function buildQueue(db, count = 5, excludeIds = []) {
-  const { directions, mix } = getSession(db);
-  const match = makeMatcher(directions);
-  // Channels you subscribe to get a small boost, but only for videos that already fit a direction.
-  const subs = db.prepare('SELECT channel_id, lower(title) title FROM subscriptions').all();
-  const subIds = new Set(subs.map((r) => r.channel_id));
-  const subTitles = new Set(subs.map((r) => r.title).filter(Boolean));
-  const score = (v) => {
-    const s = match(v);
-    return s > 0 && (subIds.has(v.channel_id) || subTitles.has((v.channel_title ?? '').toLowerCase())) ? s + 1 : s;
-  };
+  const { tags, mix } = getSession(db);
+  const score = makeTagMatcher(tags.map((tag) => tag.name));
   const now = nowIso();
   const exclude = new Set(excludeIds);
 
@@ -87,6 +101,7 @@ export function buildQueue(db, count = 5, excludeIds = []) {
   const freshRows = db.prepare(`
     SELECT * FROM videos
     WHERE state = 'candidate'
+      AND source = 'youtube'
       AND (cooldown_until IS NULL OR cooldown_until <= :now)
       AND id NOT IN (SELECT video_id FROM watch_history)
   `).all({ now }).filter((v) => !exclude.has(v.id) && !isShort({ durationSec: v.duration_sec, title: v.title }));
@@ -97,21 +112,21 @@ export function buildQueue(db, count = 5, excludeIds = []) {
     a.skip_count - b.skip_count ||
     a.added_at.localeCompare(b.added_at));
 
-  // Blend YouTube's surfaced order with direction fit, favoring YouTube's ranking.
+  // Blend YouTube's surfaced order with tag fit, favoring YouTube's ranking.
   const freshCandidates = freshRows.map((v) => ({ ...v, score: score(v) })).filter((v) => v.score > 0);
-  const byDirection = [...freshCandidates].sort((a, b) =>
+  const byTag = [...freshCandidates].sort((a, b) =>
     b.score - a.score || b.seen_count - a.seen_count || b.updated_at.localeCompare(a.updated_at));
   const byYouTube = [...freshCandidates].sort((a, b) =>
     (a.recommendation_rank == null) - (b.recommendation_rank == null) ||
     (a.recommendation_rank ?? Infinity) - (b.recommendation_rank ?? Infinity) ||
     b.seen_count - a.seen_count || b.updated_at.localeCompare(a.updated_at));
-  const directionRanks = new Map(byDirection.map((v, i) => [v.id, i]));
+  const tagRanks = new Map(byTag.map((v, i) => [v.id, i]));
   const youtubeRanks = new Map(byYouTube.map((v, i) => [v.id, i]));
   const denominator = Math.max(1, freshCandidates.length - 1);
   const fresh = [...freshCandidates].sort((a, b) => {
     const blendedRank = (v) =>
       YOUTUBE_ORDER_WEIGHT * youtubeRanks.get(v.id) / denominator +
-      (1 - YOUTUBE_ORDER_WEIGHT) * directionRanks.get(v.id) / denominator;
+      (1 - YOUTUBE_ORDER_WEIGHT) * tagRanks.get(v.id) / denominator;
     return blendedRank(a) - blendedRank(b) ||
       b.seen_count - a.seen_count || b.updated_at.localeCompare(a.updated_at);
   });
@@ -119,12 +134,15 @@ export function buildQueue(db, count = 5, excludeIds = []) {
   // Videos you dragged into place come first, in your order, while they are still available.
   // Skipping, removing or finishing one drops it from here, because it leaves the lists above.
   const byId = new Map([...backlog.map((v) => [v.id, { ...v, from: 'backlog' }]), ...fresh.map((v) => [v.id, { ...v, from: 'new' }])]);
-  const pinned = getSetting(db, 'queue_order', []).map((id) => byId.get(id)).filter(Boolean).slice(0, count);
+  const pinned = getSetting(db, 'queue_order', [])
+    .map((id) => byId.get(id))
+    .filter((video) => video && mix[video.from] > 0)
+    .slice(0, count);
   const pinnedIds = new Set(pinned.map((v) => v.id));
   const rest = interleave(backlog.filter((v) => !pinnedIds.has(v.id)), fresh.filter((v) => !pinnedIds.has(v.id)), mix, count - pinned.length);
 
   return {
-    directions: directions.map((d) => d.name),
+    tags: tags.map((tag) => tag.name),
     mix,
     available: { backlog: backlog.length, new: fresh.length },
     queue: [...pinned, ...rest],

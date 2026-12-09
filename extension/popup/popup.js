@@ -6,21 +6,21 @@ document.head.append(h('style', {}, YTQ.CSS));
 
 async function render() {
   const serverUrl = await getServerUrl();
-  let session, directions, queue;
+  let session, tags, queue;
   try {
-    [session, directions, queue] = await Promise.all([
-      api('GET', '/api/session'), api('GET', '/api/directions'), api('GET', '/api/queue?count=1'),
+    [session, tags, queue] = await Promise.all([
+      api('GET', '/api/session'), api('GET', '/api/tags'), api('GET', '/api/queue?count=1'),
     ]);
   } catch (err) {
     app.replaceChildren(
       h('header', {}, h('h1', {}, 'YouTube Queue')),
       h('p', { class: 'status offline' }, err.message),
-      h('p', { class: 'status' }, 'Start it with "npm start" in the server folder, or set its address in Options.'),
+      h('p', { class: 'status' }, 'Start it with "npm run start" from the project root, or set its address in Options.'),
       h('footer', {}, h('a', { href: '#', onclick: openOptions }, 'Options'), h('span')));
     return;
   }
 
-  const picker = YTQ.directionPicker({ directions, selectedIds: session.directions.map((d) => d.id) });
+  const picker = YTQ.tagPicker({ tags, selectedIds: session.tags.map((tag) => tag.id) });
   const slider = YTQ.mixSlider(session.mix);
   const auto = h('input', { type: 'checkbox' });
   auto.checked = (await getStorage('autoAdvance')).autoAdvance ?? true;
@@ -42,13 +42,11 @@ async function render() {
     }
   };
   applyBtn.addEventListener('click', apply);
-  picker.input.addEventListener('keydown', (e) => { if (e.key === 'Enter') apply(); });
-
   app.replaceChildren(
     h('header', {}, h('h1', {}, 'YouTube Queue')),
     h('div', { class: 'status' },
-      `${queue.available.backlog} saved and ${queue.available.new} new videos match · mix ${mixLabel(session.mix)}`),
-    h('h2', {}, 'Direction'),
+      `${queue.available.backlog} saved and ${queue.available.new} recommendations match · mix ${mixLabel(session.mix)}`),
+    h('h2', {}, 'Saved topics'),
     picker.el,
     h('h2', {}, 'Mix'),
     slider.el,

@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import { openDb, nowIso, addHours, transaction, getSetting, setSetting } from './db.js';
-import { buildQueue, getSession, rowToDirection } from './queue.js';
+import { buildQueue, getSession, getTags, rowToDirection } from './queue.js';
 import { keywordsFromText, cleanTitle } from './text.js';
 import { isShort } from './shorts.js';
 import { runReview } from './review.js';
@@ -64,7 +64,9 @@ const saveVideo = db.prepare(`
 const seenVideo = db.prepare(`
   INSERT INTO videos (id, title, channel_id, channel_title, duration_sec, source, state, added_at, updated_at, seen_count, recommendation_rank)
   VALUES (:id, :title, :channelId, :channelTitle, :durationSec, 'youtube', 'candidate', :now, :now, 1, :recommendationRank)
-  ON CONFLICT(id) DO UPDATE SET seen_count = seen_count + 1,
+  ON CONFLICT(id) DO UPDATE SET
+    source = CASE WHEN videos.state = 'candidate' THEN 'youtube' ELSE videos.source END,
+    seen_count = seen_count + 1,
     recommendation_rank = COALESCE(excluded.recommendation_rank, videos.recommendation_rank), ${COALESCE_META}`);
 
 const getVideo = db.prepare('SELECT * FROM videos WHERE id = ?');
@@ -122,6 +124,8 @@ app.get('/api/queue', async (req) => {
   const exclude = String(req.query.exclude ?? '').split(',').filter(Boolean);
   return buildQueue(db, count, exclude);
 });
+
+app.get('/api/tags', async () => getTags(db));
 
 // Order you dragged the Up next list into: [id, ...]. Cleared when the session changes.
 app.put('/api/queue/order', async (req) => {
@@ -216,31 +220,25 @@ app.delete('/api/directions/:id', async (req) => {
 
 app.get('/api/session', async () => getSession(db));
 
-// Set the session: which directions are ticked, plus the mix slider.
-// Without a mix, the first ticked direction's remembered mix is used.
+// Update only settings the client changed, so an older open dialog cannot overwrite newer choices.
 app.put('/api/session', async (req) => {
-  const ids = (req.body?.directionIds ?? []).map(Number);
-  const sessionKey = (x) => JSON.stringify([x.directions.map((d) => d.id).sort(), x.mix]);
+  let tags;
+  if (Array.isArray(req.body?.tags)) {
+    const availableTags = new Set(getTags(db).map((tag) => tag.id));
+    tags = [...new Set(req.body.tags.filter((id) => typeof id === 'string' && availableTags.has(id)))];
+  }
+  const sessionKey = (x) => JSON.stringify([x.tags.map((tag) => tag.id).sort(), x.mix]);
   const before = sessionKey(getSession(db));
   transaction(db, () => {
-    db.prepare('UPDATE directions SET selected = 0').run();
-    const select = db.prepare('UPDATE directions SET selected = 1 WHERE id = ?');
-    ids.forEach((id) => select.run(id));
-
+    if (tags) setSetting(db, 'selected_tags', tags);
     let mix = req.body?.mix;
-    if (!mix && ids.length) {
-      const first = db.prepare('SELECT mix_backlog, mix_new FROM directions WHERE id = ?').get(ids[0]);
-      if (first) mix = { backlog: first.mix_backlog, new: first.mix_new };
-    }
     if (mix) {
       mix = { backlog: Math.max(0, Math.min(3, Number(mix.backlog))), new: Math.max(0, Math.min(3, Number(mix.new))) };
       setSetting(db, 'mix', mix);
-      const remember = db.prepare('UPDATE directions SET mix_backlog = ?, mix_new = ? WHERE id = ?');
-      ids.forEach((id) => remember.run(mix.backlog, mix.new, id));
     }
   });
   const after = getSession(db);
-  // A new direction or mix starts from a fresh order; re-applying the same one keeps your drags.
+  // A new topic selection or mix starts from a fresh order; re-applying the same one keeps your drags.
   if (sessionKey(after) !== before) setSetting(db, 'queue_order', []);
   return after;
 });
@@ -250,7 +248,7 @@ app.get('/api/checkin', async () => {
   const { queue } = buildQueue(db, 20);
   return {
     session: getSession(db),
-    directions: db.prepare('SELECT * FROM directions ORDER BY name').all().map(rowToDirection),
+    tags: getTags(db),
     decisions: [
       ...db.prepare(`SELECT *, 'skipped' AS reason FROM videos WHERE state = 'backlog' AND skip_count >= 2
                      ORDER BY skip_count DESC, updated_at DESC LIMIT 3`).all(),
