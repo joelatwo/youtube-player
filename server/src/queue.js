@@ -66,15 +66,58 @@ function rank(rows, score, tiebreak) {
     .sort((a, b) => b.score - a.score || tiebreak(a, b));
 }
 
-// Interleave backlog and new videos by the mix ratio, e.g. 2:1 -> B B N B B N ...
+function shuffle(items) {
+  const shuffled = [...items];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled;
+}
+
+function makeBacklogBag(rows) {
+  const remaining = [...rows].sort((a, b) => a.added_at.localeCompare(b.added_at));
+  const bag = [];
+  while (remaining.length) {
+    const recent = remaining.splice(Math.max(0, remaining.length - 5));
+    const old = remaining.splice(0, Math.min(2, remaining.length));
+    const random = [];
+    for (let i = 0; i < Math.min(3, remaining.length); i++) {
+      random.push(...remaining.splice(Math.floor(Math.random() * remaining.length), 1));
+    }
+    bag.push(...shuffle([...recent, ...random, ...old]));
+  }
+  return bag;
+}
+
+// Shuffle the full queue bag after drawing the requested ratio of each source.
 export function interleave(backlog, fresh, mix, count) {
-  const pattern = [...Array(mix.backlog).fill('backlog'), ...Array(mix.new).fill('new')];
-  if (!pattern.length) return [];
+  const totalWeight = mix.backlog + mix.new;
+  if (!totalWeight || count <= 0) return [];
+  const exact = {
+    backlog: count * mix.backlog / totalWeight,
+    new: count * mix.new / totalWeight,
+  };
+  const counts = { backlog: Math.floor(exact.backlog), new: Math.floor(exact.new) };
+  const remainder = count - counts.backlog - counts.new;
+  if (remainder) {
+    const backlogRemainder = exact.backlog - counts.backlog;
+    const newRemainder = exact.new - counts.new;
+    const preferred = backlogRemainder === newRemainder
+      ? (Math.random() < 0.5 ? 'backlog' : 'new')
+      : backlogRemainder > newRemainder ? 'backlog' : 'new';
+    counts[preferred]++;
+  }
+
+  const bag = shuffle([
+    ...Array(counts.backlog).fill('backlog'),
+    ...Array(counts.new).fill('new'),
+  ]);
   const lists = { backlog, new: fresh };
   const idx = { backlog: 0, new: 0 };
   const out = [];
-  for (let step = 0; out.length < count; step++) {
-    let from = pattern[step % pattern.length];
+  for (const preferred of bag) {
+    let from = preferred;
     const other = from === 'backlog' ? 'new' : 'backlog';
     if (idx[from] >= lists[from].length) {
       // Preferred side is empty: borrow from the other side, unless its slider weight is 0.
@@ -106,11 +149,15 @@ export function buildQueue(db, count = 5, excludeIds = []) {
       AND id NOT IN (SELECT video_id FROM watch_history)
   `).all({ now }).filter((v) => !exclude.has(v.id) && !isShort({ durationSec: v.duration_sec, title: v.title }));
 
-  // Backlog: due rewatches first, then best match, fewest skips, oldest saved (clears the old pile).
-  const backlog = rank(backlogRows, score, (a, b) =>
+  // Due rewatches remain first; saved videos are drawn from recent, random and old batches.
+  const rankedBacklog = rank(backlogRows, score, (a, b) =>
     (b.state === 'rewatch') - (a.state === 'rewatch') ||
     a.skip_count - b.skip_count ||
     a.added_at.localeCompare(b.added_at));
+  const backlog = [
+    ...rankedBacklog.filter((v) => v.state === 'rewatch'),
+    ...makeBacklogBag(rankedBacklog.filter((v) => v.state === 'backlog')),
+  ];
 
   // Blend YouTube's surfaced order with tag fit, favoring YouTube's ranking.
   const freshCandidates = freshRows.map((v) => ({ ...v, score: score(v) })).filter((v) => v.score > 0);

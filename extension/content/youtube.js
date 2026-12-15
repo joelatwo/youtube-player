@@ -361,7 +361,7 @@
     const current = currentId();
     let next;
     try {
-      const q = await api('GET', `/api/queue?count=1&exclude=${current ?? ''}`);
+      const q = await api('GET', `/api/queue?count=${PANEL_COUNT}&exclude=${current ?? ''}`);
       next = q.queue[0];
     } catch (err) {
       toast(err.message, 'error');
@@ -540,7 +540,7 @@
     toast(on ? 'Auto-advance on: your queue plays next' : 'Auto-advance off: YouTube picks what plays next');
   }
 
-  const PANEL_COUNT = 25;
+  const PANEL_COUNT = 12;
   let panelSeq = 0;
   let dragging = null;
   let refreshAfterDrag = false;

@@ -44,7 +44,7 @@ is available.
 | Any thumbnail | **＋ Add** saves the video to your backlog. The button stays visible; it shows Added or Retry, with a clear success/error message. Shorts and playlists don't get one. |
 | Under the player | **✓** done · **⏭** skip (back to the backlog for 24 h) · **✕** remove · **↻** watch again (back in 14 days) · **＋ Save for later**. The first three play your next video. |
 | Start of a new session | After an hour without YouTube activity, the first video brings up generated topic tags from your saved videos. It keeps playing while you choose what to watch. |
-| Top of the sidebar | **Up next**: the next 25 from your mixed queue (Saved / Again / New), in a scrolling list. Click to play; hover for not now / remove; drag to reorder. Your order decides what plays next, until you change topics or mix. Buttons: auto-advance on/off, check in, refresh YouTube recommendations. |
+| Top of the sidebar | **Up next**: the next 12 from your mixed queue (Saved / Again / New), in a scrolling list. Click to play; hover for not now / remove; drag to reorder. Your order decides what plays next, until you change topics or mix. Buttons: auto-advance on/off, check in, refresh YouTube recommendations. |
 | When a video ends | Your next queued video plays instead of YouTube's pick. If your queue is empty, YouTube's autoplay goes ahead. Real playlists you start are left alone. |
 | Every 3 videos, or 3 skips in a row | The **check-in**: recap (✓ or ↻ watch again, ＋ for YouTube picks), decisions (default Keep), generated topic tags, and the mix slider. ✕, Esc and Continue all apply what's shown. |
 | Toolbar button | Saved-video topic tags, mix slider and auto-advance, any time. |
@@ -155,4 +155,5 @@ Check it from your PC: `http://<box-name>:4600/api/health`.
 | POST | `/api/subscriptions/fetch` | Import subscribed-channel uploads as RSS candidates; these are excluded from the queue |
 
 Rules: skip = back to the backlog with a 24-hour cooldown. Watch again = back in the queue after
-14 days. The backlog plays oldest first among equally good matches.
+14 days. Due rewatches stay first; saved videos are shuffled in batches of five most recent,
+three random and two oldest, then mixed with YouTube recommendations using the selected ratio.

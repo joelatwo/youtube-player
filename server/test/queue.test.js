@@ -8,7 +8,7 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yt-queue-test-'));
 process.env.DATA_DIR = dataDir;
 
 const { openDb, setSetting } = await import('../src/db.js');
-const { buildQueue, getTags } = await import('../src/queue.js');
+const { buildQueue, getTags, interleave } = await import('../src/queue.js');
 const db = openDb();
 
 after(() => {
@@ -41,9 +41,9 @@ test('blends YouTube order with saved-topic fit and excludes subscription-feed c
   assert.ok(getTags(db).some((tag) => tag.id === 'saved channel'));
   assert.ok(!getTags(db).some((tag) => tag.id === 'subscriptiononlytopic'));
   assert.deepEqual(result.tags, ['Topic', 'Deep', 'Beginner']);
-  assert.deepEqual(result.queue.map((video) => video.from), ['backlog', 'new', 'new', 'new']);
-  assert.deepEqual(result.queue.map((video) => video.id), [
-    'FFFFFFFFFFF', 'BBBBBBBBBBB', 'AAAAAAAAAAA', 'CCCCCCCCCCC',
+  assert.deepEqual(result.queue.filter((video) => video.from === 'backlog').map((video) => video.id), ['FFFFFFFFFFF']);
+  assert.deepEqual(result.queue.filter((video) => video.from === 'new').map((video) => video.id).sort(), [
+    'AAAAAAAAAAA', 'BBBBBBBBBBB', 'CCCCCCCCCCC',
   ]);
 
   setSetting(db, 'selected_tags', []);
@@ -54,4 +54,59 @@ test('blends YouTube order with saved-topic fit and excludes subscription-feed c
   const newOnly = buildQueue(db, 10);
   assert.ok(newOnly.queue.length > 0);
   assert.ok(newOnly.queue.every((video) => video.from === 'new'));
+});
+
+test('builds a 12-video ratio bag and cycles saved videos through recent, random and old picks', () => {
+  const now = Date.now();
+  const addVideo = db.prepare(`INSERT INTO videos
+    (id, title, source, state, added_at, updated_at, seen_count, recommendation_rank)
+    VALUES (?, ?, ?, ?, ?, ?, 0, ?)`);
+  const savedIds = Array.from({ length: 10 }, (_, i) => `S${String(i).padStart(10, '0')}`);
+  const freshIds = Array.from({ length: 12 }, (_, i) => `T${String(i).padStart(10, '0')}`);
+
+  savedIds.forEach((id, i) => {
+    const added = new Date(now + i * 1000).toISOString();
+    addVideo.run(id, `topic saved ${i}`, 'saved', 'backlog', added, added, null);
+  });
+  freshIds.forEach((id, i) => addVideo.run(
+    id, 'topic recommendation', 'youtube', 'candidate',
+    new Date(now).toISOString(), new Date(now).toISOString(), i,
+  ));
+  setSetting(db, 'selected_tags', ['topic']);
+  setSetting(db, 'mix', { backlog: 1, new: 3 });
+
+  const excludeExisting = [
+    'AAAAAAAAAAA', 'BBBBBBBBBBB', 'CCCCCCCCCCC', 'DDDDDDDDDDD',
+    'EEEEEEEEEEE', 'FFFFFFFFFFF', 'GGGGGGGGGGG', 'HHHHHHHHHHH',
+  ];
+  const mixed = buildQueue(db, 12, excludeExisting);
+  assert.equal(mixed.queue.length, 12);
+  assert.equal(mixed.queue.filter((video) => video.from === 'new').length, 9);
+  assert.equal(mixed.queue.filter((video) => video.from === 'backlog').length, 3);
+
+  setSetting(db, 'mix', { backlog: 3, new: 0 });
+  const saved = buildQueue(db, 10, [...excludeExisting, ...freshIds, 'FFFFFFFFFFF']);
+  const savedIdsInQueue = new Set(saved.queue.map((video) => video.id));
+  assert.equal(savedIdsInQueue.size, 10);
+  assert.ok(savedIds.slice(5).every((id) => savedIdsInQueue.has(id)));
+  assert.ok(savedIds.slice(0, 2).every((id) => savedIdsInQueue.has(id)));
+  assert.ok(savedIds.slice(2, 5).every((id) => savedIdsInQueue.has(id)));
+});
+
+test('shuffles the source ratio across the whole queue bag', () => {
+  const originalRandom = Math.random;
+  const values = [0, 0.3, 0.7, 0.95];
+  let index = 0;
+  Math.random = () => values[index++ % values.length];
+  try {
+    const queue = interleave(
+      Array.from({ length: 3 }, (_, i) => ({ id: `saved-${i}` })),
+      Array.from({ length: 9 }, (_, i) => ({ id: `new-${i}` })),
+      { backlog: 1, new: 3 },
+      12,
+    );
+    assert.equal(queue.map((video) => video.from === 'backlog' ? 'B' : 'N').join(''), 'NBNNNNBNNNNB');
+  } finally {
+    Math.random = originalRandom;
+  }
 });
