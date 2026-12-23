@@ -569,13 +569,25 @@
     panel.items.replaceChildren(...q.queue.map((v) => {
       const kind = v.from === 'new' ? 'new' : v.state === 'rewatch' ? 'rewatch' : 'backlog';
       const tagText = { new: 'New', rewatch: 'Again', backlog: 'Saved' }[kind];
-      const itemAction = (action, label) => iconButton(action === 'skip' ? 'skip' : 'x', label, async (e) => {
-        e.stopPropagation();
-        try {
-          await api('POST', `/api/videos/${v.id}/action`, { action });
-          refreshPanel();
-        } catch (err) { toast(err.message, 'error'); }
-      }, 'small');
+      const itemAction = (action, label) => iconButton(
+        action === 'skip' ? 'skip' : action === 'save' ? 'plus' : 'x',
+        label,
+        async (e) => {
+          e.stopPropagation();
+          const button = e.currentTarget;
+          try {
+            await api('POST', `/api/videos/${v.id}/action`, { action });
+            if (action === 'save') {
+              toast('Saved for later; still in Up next');
+              button.disabled = true;
+              button.title = 'Saved for later';
+              button.setAttribute('aria-label', 'Saved for later');
+              button.replaceChildren(icon('check'));
+            } else {
+              refreshPanel();
+            }
+          } catch (err) { toast(err.message, 'error'); }
+        }, 'small');
       const row = h('div', { class: 'item', title: v.title ?? '', draggable: 'true', onclick: () => location.assign(`/watch?v=${v.id}`) },
         h('div', { class: 'grip', title: 'Drag to reorder' }),
         h('img', { class: 'thumb', src: thumbnail(v.id), alt: '', loading: 'lazy', draggable: 'false' }),
@@ -584,6 +596,7 @@
           h('div', { class: 'sub' }, h('span', { class: `tag ${kind}` }, tagText),
             [v.channel_title, formatDuration(v.duration_sec)].filter(Boolean).join(' · '))),
         h('div', { class: 'tools' },
+          ...(kind === 'new' ? [itemAction('save', 'Save for later')] : []),
           itemAction('skip', 'Not now: back of the queue for a day'),
           itemAction('remove', 'Remove: no longer interested')));
       row.dataset.id = v.id;
